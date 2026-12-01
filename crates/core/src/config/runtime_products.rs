@@ -16,10 +16,9 @@ pub struct RuntimeConfig {
     pub restart_budget: u32,
     /// Rolling restart window in milliseconds.
     pub restart_window_ms: u64,
-    /// Initial restart backoff in milliseconds.
     pub restart_backoff_initial_ms: u64,
-    /// Maximum restart backoff in milliseconds.
     pub restart_backoff_max_ms: u64,
+    pub periodic_gc_interval_secs: u64,
 }
 
 impl Default for RuntimeConfig {
@@ -33,6 +32,7 @@ impl Default for RuntimeConfig {
             restart_window_ms: 60_000,
             restart_backoff_initial_ms: 200,
             restart_backoff_max_ms: 30_000,
+            periodic_gc_interval_secs: 30,
         }
     }
 }

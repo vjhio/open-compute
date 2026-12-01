@@ -99,16 +99,25 @@ impl D1BindingService {
         let started = Instant::now();
         match self.handle_inner(request).await {
             Ok(executed) => {
+                let elapsed = started.elapsed();
                 if let Some(metrics) = &self.metrics {
                     metrics.observe_d1_operation(
                         executed.operation,
                         executed.readonly,
                         true,
-                        started.elapsed(),
+                        elapsed,
                         executed.rows_output,
                         executed.rows_written,
                         executed.result_bytes,
                     );
+                    if let Some(meter) = metrics.cost_meter() {
+                        meter.record_d1(
+                            &executed.worker_name,
+                            executed.rows_output,
+                            executed.rows_written,
+                        );
+                        meter.record_request_io(&executed.request_id, elapsed);
+                    }
                 }
                 executed.response
             }
@@ -307,6 +316,11 @@ impl D1BindingService {
         let version = parse_header::<VersionId>(headers, "x-open-compute-version-id")?;
         let descriptor = parse_digest(headers)?;
         parse_request_id(headers)?;
+        let request_id = headers
+            .get("x-open-compute-request-id")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
         if !content_type_is(headers, D1_FRAME_CONTENT_TYPE) {
             return Err(protocol_error());
         }
@@ -315,6 +329,7 @@ impl D1BindingService {
             version,
             &descriptor,
         )?;
+        let worker_name = binding.worker_name.clone();
         if binding.binding.kind != BindingKind::D1Database
             || binding.binding.capability_version != 1
         {
@@ -476,6 +491,8 @@ impl D1BindingService {
                 readonly,
                 rows_output,
                 rows_written,
+                worker_name,
+                request_id,
             },
             CommandResult::Json { bytes } => ExecutedResponse {
                 result_bytes: bytes.len() as u64,
@@ -484,6 +501,8 @@ impl D1BindingService {
                 readonly: false,
                 rows_output: 0,
                 rows_written: 0,
+                worker_name,
+                request_id,
             },
         })
     }
@@ -520,6 +539,8 @@ struct ExecutedResponse {
     rows_output: u64,
     rows_written: u64,
     result_bytes: u64,
+    worker_name: String,
+    request_id: String,
 }
 
 fn parse_path(path: &str) -> Result<(BindingId, Operation), PlatformError> {

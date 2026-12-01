@@ -513,8 +513,14 @@ fn materialize_prepared(
         output.push(values);
     }
     drop(rows);
+    let fullscan_steps = u64::try_from(
+        statement.get_status(rusqlite::StatementStatus::FullscanStep),
+    )
+    .unwrap_or(0);
     drop(statement);
     let changes = if readonly { 0 } else { connection.changes() };
+    let output_rows = u64::try_from(output.len()).map_err(|_| limit_error())?;
+    let rows_read = output_rows.max(fullscan_steps);
     let duration = started.elapsed().as_secs_f64() * 1000.0;
     Ok(D1StatementResult {
         columns,
@@ -524,7 +530,7 @@ fn materialize_prepared(
             connection.last_insert_rowid(),
             !readonly,
             0,
-            u64::try_from(output.len()).map_err(|_| limit_error())?,
+            rows_read,
             changes,
         ),
         rows: output,

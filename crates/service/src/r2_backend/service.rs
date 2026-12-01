@@ -96,6 +96,7 @@ impl R2BindingService {
             return Err(protocol_error());
         }
         let (binding_id, operation) = parse_path(request.uri().path())?;
+        let started = std::time::Instant::now();
         let headers = request.headers();
         let version = parse_header::<VersionId>(headers, "x-open-compute-version-id")?;
         let descriptor = parse_digest(headers)?;
@@ -340,6 +341,24 @@ impl R2BindingService {
             }
         };
         drop(pin);
+        if let Some(meter) = self.metrics.as_ref().and_then(|m| m.cost_meter()) {
+            match operation {
+                Operation::Put
+                | Operation::List
+                | Operation::CreateMultipartUpload
+                | Operation::UploadPart
+                | Operation::CompleteMultipartUpload => {
+                    meter.record_r2_class_a(&binding.worker_name, 1);
+                }
+                Operation::Head | Operation::Get => {
+                    meter.record_r2_class_b(&binding.worker_name, 1);
+                }
+                Operation::Delete | Operation::AbortMultipartUpload => {
+                    meter.record_r2_free(&binding.worker_name, 1);
+                }
+            }
+            meter.record_request_io(&request_id.to_string(), started.elapsed());
+        }
         Ok(result)
     }
 

@@ -660,5 +660,6 @@ pub(super) fn authorized_binding() -> AuthorizedBinding {
             deleted_at_ms: None,
         },
         instance_id: account_id,
+        worker_name: "test-worker".to_owned(),
     }
 }

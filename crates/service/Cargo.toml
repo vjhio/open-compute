@@ -58,6 +58,7 @@ open-compute-workers = { path = "../workers" }
 rayon.workspace = true
 rand.workspace = true
 regex.workspace = true
+rusqlite.workspace = true
 reqwest.workspace = true
 rustix = { workspace = true, features = ["alloc", "fs", "net", "process", "pty"] }
 nix.workspace = true

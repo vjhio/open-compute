@@ -92,6 +92,25 @@ impl SchedulerService {
                 250,
             ),
         };
+        let read_ops = batch.messages.iter().fold(0_u64, |total, message| {
+            total.saturating_add(crate::cost_meter::queue_message_ops(
+                u64::try_from(message.body.len()).unwrap_or(0),
+            ))
+        });
+        let delete_ops = batch
+            .messages
+            .iter()
+            .zip(&decisions)
+            .fold(0_u64, |total, (message, decision)| {
+                if matches!(decision.action, QueueCompletionAction::Ack) {
+                    total.saturating_add(crate::cost_meter::queue_message_ops(
+                        u64::try_from(message.body.len()).unwrap_or(0),
+                    ))
+                } else {
+                    total
+                }
+            });
+        let consumer_worker_id = batch.worker_id;
         let store = self.store.clone();
         let now_ms = self.observed_wall_time_ms().saturating_add(backoff_ms);
         match tokio::task::spawn_blocking(move || {
@@ -108,6 +127,14 @@ impl SchedulerService {
             Ok(Ok(summary)) => {
                 if let Some(metrics) = &self.metrics {
                     metrics.observe_queue_consumer_completion(summary);
+                    if let Some(meter) = metrics.cost_meter() {
+                        let worker_name =
+                            meter.resolve_worker_name(consumer_worker_id, &self.storage);
+                        meter.record_queues_ops(
+                            &worker_name,
+                            read_ops.saturating_add(delete_ops),
+                        );
+                    }
                 }
             }
             Ok(Err(error)) => {

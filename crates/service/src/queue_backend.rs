@@ -275,6 +275,11 @@ impl QueueBindingService {
         let body_bytes = frame.messages.iter().fold(0_u64, |total, message| {
             total.saturating_add(u64::try_from(message.body.len()).unwrap_or(u64::MAX))
         });
+        let queue_ops = frame.messages.iter().fold(0_u64, |total, message| {
+            total.saturating_add(crate::cost_meter::queue_message_ops(
+                u64::try_from(message.body.len()).unwrap_or(0),
+            ))
+        });
         let storage = self.storage.clone();
         let scheduler = self.scheduler.clone();
         let admission_bytes = frame.messages.iter().fold(64 * 1024_u64, |sum, message| {
@@ -291,8 +296,9 @@ impl QueueBindingService {
                 version_id,
                 &descriptor,
             )?;
+            let worker_name = authorized.worker_name.clone();
             let _admission = storage.reserve_mutation(admission_bytes)?;
-            scheduler.enqueue_queue(
+            let enqueued = scheduler.enqueue_queue(
                 &QueueEnqueueRequest {
                     queue_id: authorized.queue.id,
                     request_id,
@@ -303,13 +309,18 @@ impl QueueBindingService {
                     messages: frame.messages,
                 },
                 open_compute_core::wall_time_ms(),
-            )
+            )?;
+            Ok::<_, PlatformError>((enqueued, worker_name))
         });
         match tokio::time::timeout(TIMEOUT, task).await {
-            Ok(Ok(Ok(result))) => {
+            Ok(Ok(Ok((result, worker_name)))) => {
                 #[cfg(any(test, feature = "test-support"))]
                 if let Some(hold) = current_hold() {
                     hold.wait_after().await;
+                }
+                if let Some(meter) = self.metrics.as_ref().and_then(|m| m.cost_meter()) {
+                    meter.record_queues_ops(&worker_name, queue_ops);
+                    meter.record_request_io(&request_id.to_string(), started.elapsed());
                 }
                 self.observe(operation, true, message_count, body_bytes, started);
                 json(&result.metrics)

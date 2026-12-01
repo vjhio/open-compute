@@ -1,10 +1,10 @@
 use super::*;
 
-/// Fixed-series metrics registry.
 #[derive(Debug)]
 pub struct MetricsRegistry {
     pub(super) max_label: u64,
     pub(super) inner: Mutex<Inner>,
+    cost_meter: std::sync::RwLock<Option<std::sync::Arc<crate::cost_meter::CostMeter>>>,
 }
 
 impl MetricsRegistry {
@@ -132,7 +132,23 @@ impl MetricsRegistry {
                 runtime_start: None,
                 p1: P1Metrics::default(),
             }),
+            cost_meter: std::sync::RwLock::new(None),
         })
+    }
+
+    pub fn attach_cost_meter(&self, meter: std::sync::Arc<crate::cost_meter::CostMeter>) {
+        *self
+            .cost_meter
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(meter);
+    }
+
+    #[must_use]
+    pub fn cost_meter(&self) -> Option<std::sync::Arc<crate::cost_meter::CostMeter>> {
+        self.cost_meter
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Reject label limits that cannot hold the fixed series labels.

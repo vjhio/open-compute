@@ -147,6 +147,11 @@ fn admin_routes(state: &HttpState) -> Router<HttpState> {
             post(operator_session::mint_session_from_admin)
                 .delete(operator_session::revoke_session),
         )
+        .route("/operator/v1/meters", get(crate::cost_meter::http::get_meters))
+        .route(
+            "/operator/v1/meters/empty",
+            post(crate::cost_meter::http::empty_meters),
+        )
         .route("/operator", any(operator_surface))
         .route("/operator/", any(operator_surface))
         .route("/operator/{*rest}", any(operator_surface))

@@ -63,12 +63,10 @@ pub struct NewVersionBinding {
 /// Runtime authorization result derived only from persisted binding authority.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuthorizedBinding {
-    /// Immutable binding row.
     pub binding: VersionBindingRecord,
-    /// Current resource authority row.
     pub resource: ResourceRecord,
-    /// Owning instance resolved through the version Worker.
     pub instance_id: InstanceId,
+    pub worker_name: String,
 }
 
 /// Binding-specific repository over the central control database.
@@ -106,6 +104,7 @@ impl<'a> BindingRepository<'a> {
                 ResourceRecord,
                 String,
                 bool,
+                String,
             )> = conn
                 .query_row(
                     "SELECT b.id, b.version_id, b.name, b.kind, b.resource_id,
@@ -118,7 +117,8 @@ impl<'a> BindingRepository<'a> {
                             EXISTS(SELECT 1 FROM resource_referrers rr
                               WHERE rr.resource_id = b.resource_id
                                 AND rr.referrer_kind = 'version_binding'
-                                AND rr.referrer_id = b.id)
+                                AND rr.referrer_id = b.id),
+                            w.name
                      FROM version_bindings b
                      JOIN worker_versions d ON d.id = b.version_id
                      JOIN workers w ON w.id = d.worker_id
@@ -130,12 +130,13 @@ impl<'a> BindingRepository<'a> {
                         let resource = map_resource_offset(row, 11)?;
                         let version_state: String = row.get(23)?;
                         let referrer: bool = row.get(24)?;
-                        Ok((binding, resource, version_state, referrer))
+                        let worker_name: String = row.get(25)?;
+                        Ok((binding, resource, version_state, referrer, worker_name))
                     },
                 )
                 .optional()
                 .map_err(|_| db_error())?;
-            let Some((binding, resource, version_state, referrer)) = row else {
+            let Some((binding, resource, version_state, referrer, worker_name)) = row else {
                 return Err(PlatformError::new(
                     ErrorCode::BindingNotFound,
                     "binding authority was not found",
@@ -169,6 +170,7 @@ impl<'a> BindingRepository<'a> {
                 binding,
                 resource,
                 instance_id,
+                worker_name,
             })
         })
     }

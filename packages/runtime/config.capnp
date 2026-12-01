@@ -39,6 +39,7 @@ const runtimeExtensions :List(Workerd.Extension) = [(modules = [
 
 const config :Workerd.Config = (
   structuredLogging = true,
+  v8Flags = ["--expose-gc"],
   extensions = .runtimeExtensions,
   services = [
     (name = "ingress", worker = .ingressWorker),

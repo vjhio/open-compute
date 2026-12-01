@@ -72,6 +72,7 @@ fn fixture() -> (
         },
         resource,
         instance_id: account,
+        worker_name: "test-worker".to_owned(),
     };
     let clock = Arc::new(DeterministicClock::new(
         UNIX_EPOCH + Duration::from_secs(10),

@@ -412,13 +412,26 @@ async fn dispatch_ingress(
         request_id,
     };
     let worker_id = snapshot.route.worker_id;
+    let worker_name = snapshot.worker.name.clone();
+    let request_id_str = request_id.to_string();
     let started = std::time::Instant::now();
     let response = match api.transport.dispatch(target, request).await {
         Ok(response) => pin_response(response, pin),
         Err(error) => crate::http::platform_error_response(&error, request_id),
     };
+    let elapsed = started.elapsed();
     api.traffic
-        .observe(worker_id, response.status().as_u16(), started.elapsed());
+        .observe(worker_id, response.status().as_u16(), elapsed);
+    if let Some(meter) = state.metrics().cost_meter() {
+        meter.register_worker(worker_id, &worker_name);
+        let static_asset = response
+            .extensions()
+            .get::<crate::runtime_bridge::LoaderOutcome>()
+            .is_none()
+            && response.status().is_success()
+            && snapshot.assets.is_some();
+        meter.record_worker_request(&worker_name, &request_id_str, elapsed, static_asset);
+    }
     response
 }
 

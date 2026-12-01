@@ -10,6 +10,7 @@ pub(super) struct ChildStartOptions {
     pub(super) directory_services: Arc<[DirectoryServicePath]>,
     pub(super) lease_path: Option<PathBuf>,
     pub(super) host_extension_fd: Option<std::os::fd::OwnedFd>,
+    pub(super) enable_inspector: bool,
 }
 
 pub(super) async fn run_attempt(
@@ -50,6 +51,7 @@ pub(super) async fn spawn_ready(
         directory_services,
         lease_path,
         host_extension_fd,
+        enable_inspector,
     } = options;
     let runtime_spawn = runtime.clone();
     let owners_spawn = owners.clone();
@@ -63,6 +65,7 @@ pub(super) async fn spawn_ready(
             directory_services: &directory_services,
             lease_path: spawn_lease_path.as_deref(),
             host_extension_fd: host_extension_fd.as_ref(),
+            enable_inspector,
         })
     });
     tokio::pin!(spawn_task);

@@ -285,6 +285,7 @@ pub(super) async fn run_loaded(
         | Command::UpdateCheck
         | Command::UpgradePreflight
         | Command::Target { .. }
+        | Command::Meters { .. }
         | Command::Cf { .. }
         | Command::Config {
             command: ConfigCommand::Init { .. },

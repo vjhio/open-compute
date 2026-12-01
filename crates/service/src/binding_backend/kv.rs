@@ -149,6 +149,9 @@ pub(super) async fn dispatch(
     request: Request,
     pin: ResourcePin,
 ) -> Response {
+    let started = std::time::Instant::now();
+    let worker_name = binding.worker_name.clone();
+    let meter = state.metrics.as_ref().and_then(|m| m.cost_meter());
     let command = if matches!(operation, Operation::Put) {
         match stage_put_frame(
             &state.storage,
@@ -198,8 +201,19 @@ pub(super) async fn dispatch(
             drop(pin);
             return backend_error(ErrorCode::KvTooManyKeys, StatusCode::BAD_REQUEST);
         };
-        return dispatch_stream_get(state.executor, binding, key, cache_ttl, pin).await;
+        let response = dispatch_stream_get(state.executor, binding, key, cache_ttl, pin).await;
+        if let Some(meter) = meter {
+            if response.status().is_success() {
+                meter.record_kv(&worker_name, 1, 0, 0, 0);
+            }
+            meter.record_request_io(&request_id, started.elapsed());
+        }
+        return response;
     }
+    let key_count = match &command {
+        KvCommand::Get { keys, .. } => u64::try_from(keys.len()).unwrap_or(1).max(1),
+        _ => 1,
+    };
     let executor = state.executor.clone();
     let timeout = executor.operation_timeout();
     let blocking = tokio::task::spawn_blocking(move || {
@@ -219,6 +233,20 @@ pub(super) async fn dispatch(
     };
     match result.and_then(|result| encode_frame_result(operation, result)) {
         Ok((content_type, bytes)) => {
+            if let Some(meter) = meter {
+                match operation {
+                    Operation::Get | Operation::GetWithMetadata => {
+                        meter.record_kv(&worker_name, 1, 0, 0, 0);
+                    }
+                    Operation::GetMany => {
+                        meter.record_kv(&worker_name, key_count, 0, 0, 0);
+                    }
+                    Operation::Put => meter.record_kv(&worker_name, 0, 1, 0, 0),
+                    Operation::Delete => meter.record_kv(&worker_name, 0, 0, 1, 0),
+                    Operation::List => meter.record_kv(&worker_name, 0, 0, 0, 1),
+                }
+                meter.record_request_io(&request_id, started.elapsed());
+            }
             let length = bytes.len();
             let mut response = Response::new(Body::from(bytes));
             response

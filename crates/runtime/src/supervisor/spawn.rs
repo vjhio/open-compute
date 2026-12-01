@@ -28,7 +28,7 @@ use tokio::io::AsyncReadExt;
 /// Fixed argv for the default `workerd serve --binary -` composition.
 #[must_use]
 pub fn serve_argv(lock: &RuntimeLock) -> Vec<String> {
-    serve_argv_with_services(lock, None, &[], &[], true)
+    serve_argv_with_services(lock, None, &[], &[], true, false)
 }
 
 pub(crate) fn serve_argv_with_services(
@@ -37,6 +37,7 @@ pub(crate) fn serve_argv_with_services(
     external_services: &[ExternalServiceAddress],
     directory_services: &[DirectoryServicePath],
     host_extension_broker: bool,
+    enable_inspector: bool,
 ) -> Vec<String> {
     let mut args = vec!["serve".to_owned(), "--binary".to_owned(), "-".to_owned()];
     args.extend(lock.process_flags.iter().cloned());
@@ -47,6 +48,9 @@ pub(crate) fn serve_argv_with_services(
     args.push("--control-fd=3".to_owned());
     if host_extension_broker {
         args.push("--host-extension-fd=4".to_owned());
+    }
+    if enable_inspector {
+        args.push("--inspector-addr=127.0.0.1:0".to_owned());
     }
     for service in external_services {
         args.push(format!(
@@ -120,6 +124,10 @@ impl LiveRuntime {
         self.handle.pgid
     }
 
+    pub(crate) fn inspector_port(&self) -> Option<u16> {
+        self.parser.inspector_port()
+    }
+
     pub(crate) async fn shutdown(self, grace: Duration, kill_after: Duration) -> OwnerCompletion {
         let LiveRuntime {
             handle,
@@ -140,6 +148,7 @@ pub(crate) struct SpawnRequest<'a> {
     pub directory_services: &'a [DirectoryServicePath],
     pub lease_path: Option<&'a Path>,
     pub host_extension_fd: Option<&'a OwnedFd>,
+    pub enable_inspector: bool,
 }
 
 pub(crate) struct SpawnFailure {
@@ -182,6 +191,7 @@ pub(crate) fn spawn_child(req: &SpawnRequest<'_>) -> Result<LiveRuntime, SpawnFa
         req.external_services,
         req.directory_services,
         req.host_extension_fd.is_some(),
+        req.enable_inspector,
     );
     let config = req
         .compiled

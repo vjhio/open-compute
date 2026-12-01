@@ -28,6 +28,7 @@ pub mod container_broker;
 pub(crate) mod containers;
 pub use containers::ContainerService;
 pub(crate) mod container_images;
+pub mod cost_meter;
 mod d1_api;
 pub mod d1_backend;
 mod d1_backup;

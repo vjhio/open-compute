@@ -676,6 +676,9 @@ async fn resolve_durable_object(state: BackendState, request: Request) -> Respon
     {
         return backend_error(ErrorCode::DoInternalProtocolError, StatusCode::BAD_REQUEST);
     }
+    let request_id = header_text(request.headers(), REQUEST_HEADER)
+        .unwrap_or("")
+        .to_owned();
     let Ok(version_id) = parse_header::<VersionId>(request.headers(), VERSION_HEADER) else {
         return backend_error(ErrorCode::DoInternalProtocolError, StatusCode::BAD_REQUEST);
     };
@@ -728,8 +731,16 @@ async fn resolve_durable_object(state: BackendState, request: Request) -> Respon
     })
     .await;
     let success = matches!(&result, Ok(Ok(_)));
+    let elapsed = started.elapsed();
     if let Some(metrics) = &state.metrics {
-        metrics.observe_do_dispatch(operation, success, started.elapsed());
+        metrics.observe_do_dispatch(operation, success, elapsed);
+        if let Ok(Ok(authority)) = &result
+            && let Some(meter) = metrics.cost_meter()
+        {
+            let worker_name = meter.resolve_worker_name(authority.worker_id, &state.storage);
+            meter.record_do_request(&worker_name, elapsed);
+            meter.record_request_io(&request_id, elapsed);
+        }
         if success
             && let Ok(hosts) = DurableObjectRepository::new(&state.storage).count_live_objects()
         {

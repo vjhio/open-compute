@@ -716,7 +716,8 @@ impl<'a> QueueRepository<'a> {
                             EXISTS(SELECT 1 FROM queue_referrers r
                               WHERE r.queue_id = b.queue_id
                                 AND r.referrer_kind = 'producer_binding'
-                                AND r.referrer_id = b.id)
+                                AND r.referrer_id = b.id),
+                            w.name
                      FROM queue_producer_bindings b
                      JOIN worker_versions d ON d.id = b.version_id
                      JOIN workers w ON w.id = d.worker_id
@@ -728,12 +729,13 @@ impl<'a> QueueRepository<'a> {
                         let queue = map_queue_offset(row, 8)?;
                         let version_state: String = row.get(26)?;
                         let referrer: bool = row.get(27)?;
-                        Ok((binding, queue, version_state, referrer))
+                        let worker_name: String = row.get(28)?;
+                        Ok((binding, queue, version_state, referrer, worker_name))
                     },
                 )
                 .optional()
                 .map_err(|_| invariant())?;
-            let Some((binding, queue, version_state, referrer)) = row else {
+            let Some((binding, queue, version_state, referrer, worker_name)) = row else {
                 return Err(not_found());
             };
             let instance_id = queue.instance_id;
@@ -765,6 +767,7 @@ impl<'a> QueueRepository<'a> {
                 binding,
                 queue,
                 instance_id,
+                worker_name,
             })
         })
     }

@@ -350,6 +350,35 @@ impl ControlDb {
         f(&conn)
     }
 
+    pub fn worker_name(&self, worker_id: open_compute_core::WorkerId) -> Option<String> {
+        use rusqlite::OptionalExtension as _;
+        self.with_read(|conn| {
+            conn.query_row(
+                "SELECT name FROM workers WHERE id = ?1",
+                [worker_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|_| PlatformError::new(ErrorCode::PlatformUnavailable, "worker lookup failed"))
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub fn total_r2_object_bytes(&self) -> u64 {
+        self.with_read(|conn| {
+            conn.query_row(
+                "SELECT COALESCE(SUM(size_bytes), 0) FROM r2_objects",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|_| PlatformError::new(ErrorCode::PlatformUnavailable, "r2 size lookup failed"))
+        })
+        .ok()
+        .and_then(|value| u64::try_from(value).ok())
+        .unwrap_or(0)
+    }
+
     #[cfg(test)]
     pub(crate) fn table_exists(&self, name: &str) -> Result<bool, PlatformError> {
         self.with_read(|conn| {

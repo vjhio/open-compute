@@ -34,6 +34,7 @@ mod container_broker;
 mod daemon;
 mod instance;
 mod loaded;
+mod meters;
 /// `ocd` command line.
 mod model;
 mod support;
@@ -149,6 +150,7 @@ fn operator_deps_required(cli: &Cli) -> bool {
             | Command::Uninstall { .. }
             | Command::Purge { .. }
             | Command::Target { .. }
+            | Command::Meters { .. }
             | Command::Cf { .. }
     )
 }
@@ -227,6 +229,21 @@ async fn run(
 
     if matches!(&cli.command, Command::UpgradePreflight) {
         return run_upgrade_preflight(&cli, stdout, startup_cwd);
+    }
+
+    if let Command::Meters { command } = &cli.command {
+        let deps = require_operator_deps(deps)?;
+        return meters::run_meters(
+            command,
+            cli.config.as_deref(),
+            cli.instance.as_ref(),
+            scope,
+            startup_cwd,
+            deps,
+            stdout,
+            stderr,
+        )
+        .await;
     }
 
     if run_project_command(&cli, stdout, stderr, startup_cwd, deps).await? {

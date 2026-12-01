@@ -212,6 +212,25 @@ async fn serve(composed: composition::ComposedPlatform) -> Result<(), PlatformEr
     let (control_update_tx, control_update_rx) = mpsc::unbounded_channel();
     let control_task =
         spawn_instance_control(instance_control, control_update_rx, shutdown_rx.clone());
+    if let Some(meter) = metrics.cost_meter() {
+        let mut meter_shutdown = shutdown_rx.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    _ = meter_shutdown.changed() => {
+                        let _ = tokio::task::spawn_blocking(move || meter.flush()).await;
+                        break;
+                    }
+                    _ = interval.tick() => {
+                        let m = meter.clone();
+                        let _ = tokio::task::spawn_blocking(move || m.flush()).await;
+                    }
+                }
+            }
+        });
+    }
     let mut shutdown_maintenance = shutdown_rx.clone();
     let maintenance_storage = storage.clone();
     let maintenance_store = store.clone();

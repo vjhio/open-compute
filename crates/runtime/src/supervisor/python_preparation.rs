@@ -69,6 +69,7 @@ impl PythonPreparationProcess {
                 directory_services: Arc::from([]),
                 lease_path: Some(lease_path.clone()),
                 host_extension_fd: options.host_extension_fd,
+                enable_inspector: false,
             },
             compiled,
             cancelled,

@@ -89,6 +89,11 @@ pub enum Command {
         #[command(subcommand)]
         command: TargetCommand,
     },
+    #[command(about = "Inspect Cloudflare Free vs $5 Paid cost metering per Worker")]
+    Meters {
+        #[command(subcommand)]
+        command: MetersCommand,
+    },
     /// Run the exact project-local Cf against one selected open-compute target.
     Cf {
         /// Explicit remote target name; mutually exclusive with --instance and --config.
@@ -203,6 +208,51 @@ pub enum Command {
     /// Read-only target-binary upgrade compatibility check.
     #[command(name = "__upgrade_preflight", hide = true)]
     UpgradePreflight,
+}
+
+#[derive(Clone, Debug, Subcommand)]
+pub enum MetersCommand {
+    #[command(about = "List per-Worker usage, Free quota %, and projected $5 Paid monthly bill")]
+    List {
+        #[arg(long)]
+        target: Option<open_compute_core::TargetName>,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        fields: Option<String>,
+        #[arg(long, num_args = 0..=1, default_missing_value = "")]
+        json: Option<String>,
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
+    },
+    #[command(about = "Show detailed product breakdown for one Worker (or `__total__`)")]
+    Get {
+        worker: String,
+        #[arg(long)]
+        target: Option<open_compute_core::TargetName>,
+        #[arg(long, default_value_t = false)]
+        all: bool,
+        #[arg(long)]
+        fields: Option<String>,
+        #[arg(long, num_args = 0..=1, default_missing_value = "")]
+        json: Option<String>,
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
+    },
+    #[command(about = "Clear stored usage counters (requires --yes or --dry-run)")]
+    Empty {
+        worker: Option<String>,
+        #[arg(long)]
+        target: Option<open_compute_core::TargetName>,
+        #[arg(long, default_value_t = false)]
+        yes: bool,
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
+    },
 }
 
 /// `ocd caddy` subcommands.

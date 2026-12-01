@@ -320,6 +320,8 @@ pub(super) async fn compose(prepared: PreparedPlatform) -> Result<ComposedPlatfo
     let admin_addr = opts.shared_admin_addr;
 
     let version_pins = VersionPins::new();
+    let cost_meter = Arc::new(crate::cost_meter::CostMeter::open(storage.data_dir().root())?);
+    metrics.attach_cost_meter(cost_meter);
     let (service_invocations, host_extension_broker) = compose_extensions(
         &storage,
         &version_pins,

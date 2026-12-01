@@ -2,6 +2,7 @@
 
 mod backoff;
 mod control;
+mod gc;
 mod host_extensions;
 pub(crate) mod logs;
 pub(crate) mod owner;
@@ -452,6 +453,7 @@ impl WorkerdSupervisor {
             probe_flight: None,
             probe_failures: 0,
             next_periodic_probe_at: None,
+            gc_task: None,
         };
         let task = tokio::spawn(actor.run());
         Self {

@@ -229,12 +229,10 @@ pub struct NewQueueProducerBinding {
 /// Trusted backend authorization assembled from version and Queue authority.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuthorizedQueueBinding {
-    /// Immutable binding.
     pub binding: QueueProducerBindingRecord,
-    /// Current exact Queue control row.
     pub queue: QueueRecord,
-    /// Instance resolved through the version Worker.
     pub instance_id: InstanceId,
+    pub worker_name: String,
 }
 
 /// Atomic Queue create reservation outcome from the control authority.

@@ -149,6 +149,16 @@ impl SchedulerService {
             AlarmDispatchOutcome::Retry => AlarmOutcome::Retry,
             AlarmDispatchOutcome::Exhausted => AlarmOutcome::Exhausted,
         };
+        if matches!(response.outcome, AlarmDispatchOutcome::Success)
+            && let Some(meter) = self.metrics.as_ref().and_then(|m| m.cost_meter())
+        {
+            let worker_name = meter.resolve_worker_name(authority.worker_id, &self.storage);
+            let elapsed = self
+                .clock
+                .monotonic_now()
+                .saturating_duration_since(started);
+            meter.record_do_alarm(&worker_name, elapsed);
+        }
         let metric_retry_count = response.retry_count.unwrap_or(job.retry_count);
         #[cfg(any(test, feature = "test-support"))]
         self.hit_fault(SchedulerFaultPoint::AfterDispatchBeforeComplete);

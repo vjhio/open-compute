@@ -14,7 +14,8 @@ pub(crate) struct ListenEvent;
 #[serde(deny_unknown_fields)]
 struct ListenMessage {
     event: String,
-    socket: String,
+    #[serde(default)]
+    socket: Option<String>,
     port: u64,
     #[serde(default)]
     address: Option<String>,
@@ -25,6 +26,7 @@ pub(crate) struct ControlParser {
     buf: Vec<u8>,
     seen: bool,
     listen: Option<ListenEvent>,
+    inspector_port: Option<u16>,
     total: usize,
 }
 
@@ -34,12 +36,17 @@ impl ControlParser {
             buf: Vec::new(),
             seen: false,
             listen: None,
+            inspector_port: None,
             total: 0,
         }
     }
 
     pub(crate) fn listen(&self) -> Option<ListenEvent> {
         self.listen
+    }
+
+    pub(crate) fn inspector_port(&self) -> Option<u16> {
+        self.inspector_port
     }
 
     pub(crate) fn accepted(&self) -> bool {
@@ -85,12 +92,25 @@ impl ControlParser {
             .map_err(|_| malformed("control-fd line is not valid UTF-8"))?;
         let msg: ListenMessage = serde_json::from_str(text)
             .map_err(|_| malformed("control-fd line is not a valid listen message"))?;
+        if msg.event == "listen-inspector" {
+            let port = u16::try_from(msg.port)
+                .ok()
+                .filter(|port| *port > 0)
+                .ok_or_else(|| malformed("control-fd inspector port is invalid"))?;
+            if self.inspector_port.is_some() {
+                return Err(malformed(
+                    "control-fd emitted a duplicate listen-inspector event",
+                ));
+            }
+            self.inspector_port = Some(port);
+            return Ok(());
+        }
         if msg.event != "listen" {
             return Err(malformed(
                 "control-fd event is not the expected listen event",
             ));
         }
-        if msg.socket != "http" {
+        if msg.socket.as_deref() != Some("http") {
             return Err(malformed("control-fd listen socket is not http"));
         }
         if msg.port != 0

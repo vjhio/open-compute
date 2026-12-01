@@ -38,5 +38,6 @@ pub(crate) fn management_binding(
         },
         resource,
         instance_id,
+        worker_name: "__management__".to_owned(),
     })
 }

@@ -28,10 +28,9 @@ pub(super) struct Actor {
     pub(super) watchdog: Arc<std::sync::RwLock<WatchdogConfig>>,
     /// Single-flight functional probe for the Running generation.
     pub(super) probe_flight: Option<StartupId>,
-    /// Consecutive failed liveness probes for the Running generation.
     pub(super) probe_failures: u32,
-    /// Next periodic liveness probe due time; set only while Running.
     pub(super) next_periodic_probe_at: Option<std::time::SystemTime>,
+    pub(super) gc_task: Option<gc::PeriodicGcHandle>,
 }
 
 impl Actor {
@@ -243,6 +242,7 @@ impl Actor {
                 directory_services: self.directory_services.clone(),
                 lease_path: self.lease_path.clone(),
                 host_extension_fd,
+                enable_inspector: self.config.periodic_gc_interval_secs > 0,
             },
             cancel_rx,
         ));
@@ -294,6 +294,7 @@ impl Actor {
                 let pid = live.pid();
                 let pgid = live.pgid();
                 self.child = Some(*live);
+                self.ensure_periodic_gc();
                 if self.persist_lease(pgid).is_err() {
                     let _ = self.teardown_child().await;
                     self.fail_closed_after_teardown();
@@ -385,7 +386,20 @@ impl Actor {
             self.on_child_exit().await;
         } else if unhealthy {
             self.control_unhealthy().await;
+        } else {
+            self.ensure_periodic_gc();
         }
+    }
+
+    fn ensure_periodic_gc(&mut self) {
+        if self.gc_task.is_some() || self.config.periodic_gc_interval_secs == 0 {
+            return;
+        }
+        let Some(port) = self.child.as_ref().and_then(LiveRuntime::inspector_port) else {
+            return;
+        };
+        let interval = Duration::from_secs(self.config.periodic_gc_interval_secs);
+        self.gc_task = Some(gc::PeriodicGcHandle::spawn(port, interval));
     }
 
     async fn control_unhealthy(&mut self) {
@@ -432,6 +446,14 @@ impl Actor {
         }
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         let (exit_code, signal) = report.map_or((None, None), |r| (r.exit_code(), r.signal()));
+        tracing::warn!(
+            code = code.as_str(),
+            exit_code,
+            signal,
+            likely_oom = (signal == Some(9)),
+            attempt = self.snap.attempt,
+            "workerd child exited unexpectedly"
+        );
         self.snap.last_exit_startup_id = self.snap.startup_id;
         self.snap.last_exit = Some(SanitizedExit {
             code: exit_code,
@@ -517,6 +539,9 @@ impl Actor {
     pub(super) async fn teardown_child(
         &mut self,
     ) -> Result<Option<OwnerCompletion>, PlatformError> {
+        if let Some(gc_task) = self.gc_task.take() {
+            gc_task.abort();
+        }
         self.clear_generation_watchdog_state();
         let report = if let Some(live) = self.child.take() {
             let pid = live.pid();
