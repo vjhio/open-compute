@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 const LOGIN_CODE_BYTES: usize = 32;
 const SESSION_TOKEN_BYTES: usize = 32;
-const LOGIN_CODE_TTL: Duration = Duration::from_secs(30);
+const LOGIN_CODE_TTL: Duration = Duration::from_secs(300);
 const SESSION_TTL: Duration = Duration::from_secs(8 * 60 * 60);
 
 /// Shared Dashboard authentication state for one process generation.

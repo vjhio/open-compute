@@ -310,13 +310,13 @@ impl SharedRoutes {
             return StatusCode::NOT_FOUND.into_response();
         };
         if admin_allowed
-            && matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]")
+            && is_operator_host(&host)
             && request.uri().path().starts_with("/operator/api/instances")
         {
             return self.operator_request(request, &host, admin_allowed).await;
         }
         if admin_allowed
-            && matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]")
+            && is_operator_host(&host)
             && matches!(
                 request.uri().path(),
                 "/client/v4/accounts" | "/client/v4/memberships"
@@ -419,7 +419,15 @@ impl SharedRoutes {
                     .headers()
                     .get(header::AUTHORIZATION)
                     .and_then(|value| value.to_str().ok());
-                let visible = daemon.visible_for_bearer(bearer);
+                let visible = if admin_allowed
+                    && crate::auth::bearer_token(bearer).is_some_and(|token| {
+                        self.dashboard_auth
+                            .session_valid(token, std::time::SystemTime::now())
+                    }) {
+                    daemon.list().map(|views| Some((views, V4Role::Admin)))
+                } else {
+                    daemon.visible_for_bearer(bearer)
+                };
                 let Ok(visible) = visible else {
                     return StatusCode::SERVICE_UNAVAILABLE.into_response();
                 };
@@ -528,7 +536,7 @@ impl SharedRoutes {
         host: &str,
         admin_allowed: bool,
     ) -> Response {
-        if !admin_allowed || !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+        if !admin_allowed || !is_operator_host(host) {
             return StatusCode::NOT_FOUND.into_response();
         }
         let Some(daemon) = &self.daemon else {
@@ -595,16 +603,27 @@ impl SharedRoutes {
     }
 }
 
+fn is_operator_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.ends_with(".ts.net")
+}
+
 fn shared_request_host(value: &str, listener_port: u16) -> Option<String> {
     let authority = value.parse::<axum::http::uri::Authority>().ok()?;
+    let host = authority.host();
+    if host.ends_with(".ts.net") {
+        if authority.port_u16().is_some_and(|port| port == 0) {
+            return None;
+        }
+        return crate::workers_http::canonical_request_host(host, None).ok();
+    }
     if authority
         .port_u16()
         .is_some_and(|port| port != listener_port)
     {
         return None;
     }
-    match authority.host() {
-        "localhost" | "127.0.0.1" | "[::1]" => Some(authority.host().to_owned()),
+    match host {
+        "localhost" | "127.0.0.1" | "[::1]" => Some(host.to_owned()),
         _ => crate::workers_http::canonical_request_host(value, Some(listener_port)).ok(),
     }
 }
